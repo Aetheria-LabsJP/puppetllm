@@ -49,7 +49,7 @@ with serve() as puppet:                      # in-process server on a free port
     puppet.assert_sent(count=2, tool="get_weather")
 ```
 
-`examples/tool_loop.py` is that loop end to end; `examples/test_retry.py` shows the `puppet` pytest fixture driving the SDK's 429 retry.
+`examples/tool_loop.py` is that loop end to end; `examples/test_retry.py` shows the `puppet` pytest fixture driving the SDK's 429 retry; `examples/test_security.py` tests an agent against a tricked model.
 
 ## Documentation
 
@@ -57,6 +57,7 @@ with serve() as puppet:                      # in-process server on a free port
 |---|---|
 | [Quickstart](docs/quickstart.md) | Starting the server, pointing each SDK at it, answering by hand, injecting errors, parallel requests |
 | [Testing guide](docs/testing.md) | Scenario rules, unmatched policies, timeouts, latency and rate-limit simulation, the fake clock, `count_tokens` / `models`, `puppetllm.testing` and the pytest fixture |
+| [Security testing](docs/security.md) | Playing a tricked or misbehaving model: injected instructions, canaries and where data was sent, budget assertions, and what these tests cannot show |
 | [Control API reference](docs/control-api.md) | Every `/_control/*` endpoint, history / metrics / logs, cache diagnostics, pricing files, environment variables, security, behaviour changes |
 | [Bedrock](docs/bedrock.md) | InvokeModel, Converse, guardrail and prompt-management fixtures, batch inference with the bundled S3 emulation |
 | [Message Batches API](docs/batches.md) | The Anthropic batch lifecycle and how to drive it |

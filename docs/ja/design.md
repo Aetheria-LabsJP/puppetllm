@@ -15,8 +15,8 @@ provider 非依存の canonical core + アダプタ:
 - `puppetllm/cache_sim.py` — 擬似プロンプトキャッシュ（multi-breakpoint + トップレベル `cache_control` の自動キャッシュ + 前方一致 + 世代別最小閾値 + 5m / 1h TTL + 20-block lookback + effort / thinking / tool_choice による無効化）
 - `puppetllm/pricing.py` — 概算トークン + 料金表（Claude の世代別、GPT / o 系・Grok ファミリ、ロングコンテキスト料金つき。公式料金ページに準拠）
 - `puppetllm/catalog.py` — `/v1/models` のカタログ（ID、上限、ライフサイクル、capabilities）
-- `puppetllm/harness.py` — テストハーネス層: シナリオルール・未マッチ時ポリシー・pending タイムアウト・レイテンシ / ジッタ・レートリミット窓・擬似クロック。`puppetllm/control_models.py` は `/openapi.json` に載せる `/_control/*` の型付きリクエストボディ
-- `puppetllm/testing.py` + `puppetllm/pytest_plugin.py` — テスト側クライアント（`Puppet`、`serve()`）と pytest の `puppet` フィクスチャ
+- `puppetllm/harness.py` — テストハーネス層: シナリオルールとその照合対象のリクエストテキスト・未マッチ時ポリシー・pending タイムアウト・レイテンシ / ジッタ・レートリミット窓・擬似クロック。`puppetllm/control_models.py` は `/openapi.json` に載せる `/_control/*` の型付きリクエストボディ
+- `puppetllm/testing.py` + `puppetllm/pytest_plugin.py` — テスト側クライアント（`Puppet`、`serve()`、送信内容と消費量のアサーション）と pytest の `puppet` フィクスチャ
 
 provider は **URL パスで自動判別**（モード切替・設定は不要）。応答 content blocks / 制御 API は provider 共通（注入は同じ `/_control/respond`）。
 
@@ -59,7 +59,7 @@ python3 -m unittest puppetllm.tests.test_fake_server puppetllm.tests.test_proxy_
     puppetllm.tests.test_boto3_interop -v
 ```
 
-`puppetllm/tests/test_fake_server.py` は期待挙動の executable specification。`test_harness.py` は [テストガイド](testing.md)（ルール、ポリシー、タイムアウト、レイテンシ、レートリミット、クロック、`count_tokens` / `models`、CLI、インプロセス uvicorn に対する `puppetllm.testing`）を検証する。
+`puppetllm/tests/test_fake_server.py` は期待挙動の executable specification。`test_harness.py` は [テストガイド](testing.md) と [セキュリティテスト](security.md) のヘルパー（ルール、ポリシー、タイムアウト、レイテンシ、レートリミット、クロック、`count_tokens` / `models`、CLI、インプロセス uvicorn に対する `puppetllm.testing`）を検証する。
 
 `test_boto3_interop.py` だけが**実物の** boto3 / botocore（`>= 1.43`。このテストが使う全フィールドを
 持つ最初のサービスモデル）を uvicorn インスタンスに向けて駆動する。他のテストは Bedrock の event stream を puppetllm 自身のコーデックで符号化・復号
@@ -76,12 +76,12 @@ Agent SDK relay には専用のモジュール（`test_agent_sdk.py`、`test_sdk
 puppetllm/
 ├── puppetllm/              # パッケージ本体
 │   ├── fake_server.py      # canonical core + Anthropic /v1/messages + /_control/* + count_tokens / models
-│   ├── harness.py          # シナリオルール・未マッチ時ポリシー・レイテンシ・レートリミット・擬似クロック
+│   ├── harness.py          # シナリオルール・リクエストテキストの領域・未マッチ時ポリシー・レイテンシ・レートリミット・擬似クロック
 │   ├── control_models.py   # /_control/* の型付きリクエストボディ（/openapi.json に載る）
 │   ├── catalog.py          # /v1/models のカタログ
 │   ├── capabilities.py     # 互換性マトリクス（/_control/capabilities）+ 未実装パスのキャッチオール
 │   ├── __main__.py         # `puppetllm serve|relay|wait` コマンドライン
-│   ├── testing.py          # テスト側クライアント（Puppet、serve()）
+│   ├── testing.py          # テスト側クライアント（Puppet、serve()、アサーション）
 │   ├── pytest_plugin.py    # `puppet` pytest フィクスチャ
 │   ├── observability.py    # JSON ログイベント + Prometheus メトリクス（/_control/metrics）
 │   ├── _responses.py       # 全ルートが使う JSON 応答クラス（surrogate 安全）
@@ -95,8 +95,8 @@ puppetllm/
 │   ├── providers/          # Bedrock（invoke / converse / batch）/ OpenAI アダプタ、S3、AWS event stream
 │   │                       #   bedrock.py, converse.py, bedrock_batch.py, s3.py, openai.py, eventstream.py
 │   └── tests/              # 単体テスト
-├── docs/                   # ガイド（docs/ja/ が日本語）: quickstart、testing、control-api、bedrock、batches、relay、agent-sdk、design
-├── examples/               # tool_loop.py（台本付きツールループ）、test_retry.py（pytest フィクスチャ）
+├── docs/                   # ガイド（docs/ja/ が日本語）: quickstart、testing、security、control-api、bedrock、batches、relay、agent-sdk、design
+├── examples/               # tool_loop.py（台本付きツールループ）、test_retry.py（pytest フィクスチャ）、test_security.py（エージェントのセキュリティテスト）
 ├── responder/              # responder (LLM のフリをするエージェント) 向け指示書
 │   ├── CLAUDE.md           #   Claude Code 用
 │   └── AGENTS.md           #   Codex CLI など AGENTS.md 規約の agent 用

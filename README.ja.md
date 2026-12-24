@@ -49,7 +49,7 @@ with serve() as puppet:                      # 空きポートでプロセス内
     puppet.assert_sent(count=2, tool="get_weather")
 ```
 
-`examples/tool_loop.py` がこのループの完走例、`examples/test_retry.py` は `puppet` pytest フィクスチャで SDK の 429 リトライを駆動する例。
+`examples/tool_loop.py` がこのループの完走例、`examples/test_retry.py` は `puppet` pytest フィクスチャで SDK の 429 リトライを駆動する例、`examples/test_security.py` は騙されたモデルを相手にエージェントをテストする例。
 
 ## ドキュメント
 
@@ -57,6 +57,7 @@ with serve() as puppet:                      # 空きポートでプロセス内
 |---|---|
 | [クイックスタート](docs/ja/quickstart.md) | サーバの起動、各 SDK の向け先、手動での応答、エラー注入、並列リクエスト |
 | [テストガイド](docs/ja/testing.md) | シナリオルール、未マッチ時ポリシー、タイムアウト、レイテンシ・レートリミット模擬、擬似クロック、`count_tokens` / `models`、`puppetllm.testing` と pytest フィクスチャ |
+| [セキュリティテスト](docs/ja/security.md) | 騙されたモデルや不正な動きをするモデルの再現: 注入された指示、カナリアと送信先の検査、予算のアサーション、このテストでは分からないこと |
 | [制御 API リファレンス](docs/ja/control-api.md) | 全 `/_control/*` エンドポイント、history / メトリクス / ログ、キャッシュ診断、料金ファイル、環境変数、セキュリティ、挙動変更 |
 | [Bedrock](docs/ja/bedrock.md) | InvokeModel、Converse、guardrail とプロンプト管理のフィクスチャ、S3 エミュレーション同梱のバッチ推論 |
 | [Message Batches API](docs/ja/batches.md) | Anthropic バッチのライフサイクルと操作 |

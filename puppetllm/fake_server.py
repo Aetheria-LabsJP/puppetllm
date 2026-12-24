@@ -1714,7 +1714,7 @@ def _pending_summary(snapshot: dict[str, Any]) -> dict[str, Any]:
                                         "received_at", "request_id", "path", "input_tokens_total")}
     out["message_count"] = len(msgs)
     out["tools"] = sorted(_harness.tool_names(snapshot))
-    out["last_user_text"] = _harness.last_user_text(snapshot)[:200]
+    out["last_user_text"] = _harness.last_user_text(snapshot, last_message_only=True)[:200]
     out["has_tool_result"] = _harness.has_tool_result(snapshot)
     for k in ("batch_id", "custom_id", "job_id", "record_id"):
         if k in snapshot:

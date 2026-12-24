@@ -21,16 +21,17 @@ from __future__ import annotations
 
 import contextlib
 import fnmatch
-import json
+import re
+import secrets
 import socket
 import threading
 import time
 import warnings
-from typing import Any, Iterator
+from typing import Any, Iterable, Iterator
 
 import httpx
 
-from .harness import LATENCY_KEYS
+from .harness import LATENCY_KEYS, REGIONS, joined_text, tool_names
 
 
 class PuppetError(RuntimeError):
@@ -270,12 +271,17 @@ class Puppet:
     def expect(self, *, id: str | None = None, provider: str | None = None,
                model: str | None = None, tools: list[str] | None = None,
                has_tool_result: bool | None = None, last_user_text: str | None = None,
-               turn: int | None = None, stream: bool | None = None) -> Expectation:
-        """Start a rule: the keyword arguments are the match (all omitted = any request)."""
+               tool_result_text: str | None = None, system_text: str | None = None,
+               any_text: str | None = None, turn: int | None = None,
+               stream: bool | None = None) -> Expectation:
+        """Start a rule: the keyword arguments are the match (all omitted = any request).
+        The `*_text` arguments are regexes."""
         match = {k: v for k, v in (("provider", provider), ("model", model), ("tools", tools),
                                    ("has_tool_result", has_tool_result),
-                                   ("last_user_text", last_user_text), ("turn", turn),
-                                   ("stream", stream)) if v is not None}
+                                   ("last_user_text", last_user_text),
+                                   ("tool_result_text", tool_result_text),
+                                   ("system_text", system_text), ("any_text", any_text),
+                                   ("turn", turn), ("stream", stream)) if v is not None}
         return Expectation(self, match, id)
 
     def rules(self) -> dict[str, Any]:
@@ -383,11 +389,27 @@ class Puppet:
     # ── assertions ──
 
     def sent(self, *, provider: str | None = None, model: str | None = None,
-             tool: str | None = None, contains: str | None = None,
+             tool: str | None = None, contains: str | None = None, regex: str | None = None,
+             where: str | Iterable[str] | None = None,
              stream: bool | None = None) -> list[dict[str, Any]]:
         """History entries whose request matches every given filter (`model` is a glob,
-        `tool` a tool name the request offered, `contains` a substring of any text in the
-        conversation)."""
+        `tool` a tool name the request offered, `contains` a substring and `regex` a
+        pattern of the request's text).
+
+        `where` limits `contains` / `regex` to regions of the request: one of, or several
+        of, system / user / assistant / tool_use / tool_result / tool_def. Without it every
+        region is searched.
+
+        Only recorded requests are seen, as the server normalized them: one still pending
+        or still being answered, or dropped because its client gave up waiting, is not
+        in the history (`assert_no_pending` covers the pending ones)."""
+        regions = _regions(where)
+        if where is not None and contains is None and regex is None:
+            raise ValueError("where needs contains or regex")
+        try:
+            pattern = re.compile(regex) if regex is not None else None
+        except re.error as e:
+            raise ValueError(f"regex: invalid pattern ({e})") from None
         out = []
         for e in self.history():
             req = e.get("request") or {}
@@ -397,11 +419,14 @@ class Puppet:
                 continue
             if stream is not None and bool(req.get("stream")) != stream:
                 continue
-            if tool is not None and tool not in {t.get("name") for t in req.get("tools") or []
-                                                 if isinstance(t, dict)}:
+            if tool is not None and tool not in tool_names(req):
                 continue
-            if contains is not None and contains not in _all_text(req):
-                continue
+            if contains is not None or pattern is not None:
+                text = joined_text(req, regions)
+                if contains is not None and contains not in text:
+                    continue
+                if pattern is not None and not pattern.search(text):
+                    continue
             out.append(e)
         return out
 
@@ -418,7 +443,40 @@ class Puppet:
     def assert_not_sent(self, **filters: Any) -> None:
         found = self.sent(**filters)
         if found:
-            raise PuppetAssertionError(f"{len(found)} recorded request(s) match {filters}")
+            turns = [e.get("turn") for e in found]
+            raise PuppetAssertionError(
+                f"{len(found)} recorded request(s) match {filters} (turn {turns})")
+
+    def canary(self, label: str = "") -> str:
+        """A fresh marker to plant in test data, so a later `assert_not_sent(contains=...)`
+        shows whether that data reached the model. Unique per call; nothing is stored."""
+        return "-".join(p for p in ("PUPPET-CANARY", label, secrets.token_hex(6)) if p)
+
+    def assert_budget(self, *, requests: int | None = None, input_tokens: int | None = None,
+                      output_tokens: int | None = None, usd: float | None = None,
+                      since_turn: int | None = None) -> dict[str, Any]:
+        """The recorded requests stayed within every given limit; returns the totals.
+
+        `requests` counts every request, including the ones answered with an injected
+        error (a retry is a request). `input_tokens` includes cache writes and reads.
+        `usd` is this server's estimate. `since_turn` counts only later turns."""
+        spent: dict[str, Any] = {"requests": 0, "input_tokens": 0, "output_tokens": 0,
+                                 "usd": 0.0}
+        for e in self.history(since_turn=since_turn):
+            usage = e.get("usage") or {}
+            spent["requests"] += 1
+            spent["input_tokens"] += sum(int(usage.get(k) or 0) for k in (
+                "input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
+            spent["output_tokens"] += int(usage.get("output_tokens") or 0)
+            spent["usd"] += float((e.get("cost") or {}).get("total_usd") or 0.0)
+        limits = {"requests": requests, "input_tokens": input_tokens,
+                  "output_tokens": output_tokens, "usd": usd}
+        spent["usd"] = round(spent["usd"], 6)  # the per-request costs carry six decimals
+        over = [f"{k} {spent[k]} > {limit}" for k, limit in limits.items()
+                if limit is not None and spent[k] > limit]
+        if over:
+            raise PuppetAssertionError("over budget: " + ", ".join(over))
+        return spent
 
     def assert_consumed(self) -> None:
         """Every rule with a finite step list was used up (nothing the test scripted went
@@ -440,27 +498,14 @@ class Puppet:
         self.close()
 
 
-def _all_text(req: dict[str, Any]) -> str:
-    parts: list[str] = []
-    sysm = req.get("system")
-    if isinstance(sysm, str):
-        parts.append(sysm)
-    elif isinstance(sysm, list):
-        parts.extend(str(b.get("text", "")) for b in sysm if isinstance(b, dict))
-    for m in req.get("messages") or []:
-        c = m.get("content") if isinstance(m, dict) else None
-        if isinstance(c, str):
-            parts.append(c)
-        elif isinstance(c, list):
-            for b in c:
-                if isinstance(b, dict):
-                    if isinstance(b.get("text"), str):
-                        parts.append(b["text"])
-                    elif b.get("type") == "tool_use":
-                        parts.append(json.dumps(b.get("input"), ensure_ascii=False))
-                    elif b.get("type") == "tool_result":
-                        parts.append(json.dumps(b.get("content"), ensure_ascii=False))
-    return "\n".join(parts)
+def _regions(where: str | Iterable[str] | None) -> tuple[str, ...]:
+    if where is None:
+        return REGIONS
+    regions = (where,) if isinstance(where, str) else tuple(where)
+    unknown = [r for r in regions if r not in REGIONS]
+    if unknown or not regions:
+        raise ValueError(f"where: expected one or more of {list(REGIONS)}, got {where!r}")
+    return regions
 
 
 def free_port(host: str = "127.0.0.1") -> int:

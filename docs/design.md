@@ -15,8 +15,8 @@ A provider-agnostic canonical core + adapters:
 - `puppetllm/cache_sim.py` — pseudo prompt cache (multi-breakpoint + top-level automatic `cache_control` + prefix match + generation-aware minimum threshold + 5m / 1h TTLs + 20-block lookback + effort / thinking / tool_choice invalidation).
 - `puppetllm/pricing.py` — approximate tokens + price tables (Claude generations, GPT / o-series and Grok families, with long-context cards, per the official pricing pages).
 - `puppetllm/catalog.py` — the `/v1/models` catalogue: ids, limits, lifecycle and capabilities.
-- `puppetllm/harness.py` — test-harness layer: scenario rules, unmatched policy, pending timeout, latency / jitter, rate-limit window, fake clock. `puppetllm/control_models.py` holds the typed `/_control/*` request bodies published in `/openapi.json`.
-- `puppetllm/testing.py` + `puppetllm/pytest_plugin.py` — the test-side client (`Puppet`, `serve()`) and the `puppet` pytest fixture.
+- `puppetllm/harness.py` — test-harness layer: scenario rules and the request text they match on, unmatched policy, pending timeout, latency / jitter, rate-limit window, fake clock. `puppetllm/control_models.py` holds the typed `/_control/*` request bodies published in `/openapi.json`.
+- `puppetllm/testing.py` + `puppetllm/pytest_plugin.py` — the test-side client (`Puppet`, `serve()`, assertions on what was sent and spent) and the `puppet` pytest fixture.
 
 Providers are auto-selected by URL path — no mode switch or configuration. Response content blocks / control API are common across providers (injection is always the same `/_control/respond`).
 
@@ -61,7 +61,7 @@ python3 -m unittest puppetllm.tests.test_fake_server puppetllm.tests.test_proxy_
     puppetllm.tests.test_boto3_interop -v
 ```
 
-`puppetllm/tests/test_fake_server.py` is an executable specification of the expected behavior; `test_harness.py` covers [Testing guide](testing.md) (rules, policies, timeouts, latency, rate limits, the clock, `count_tokens` / `models`, the CLI and `puppetllm.testing` against an in-process uvicorn).
+`puppetllm/tests/test_fake_server.py` is an executable specification of the expected behavior; `test_harness.py` covers [Testing guide](testing.md) and the helpers of [Security testing](security.md) (rules, policies, timeouts, latency, rate limits, the clock, `count_tokens` / `models`, the CLI and `puppetllm.testing` against an in-process uvicorn).
 
 `test_boto3_interop.py` is the only module that drives **real** boto3 / botocore (`>= 1.43`,
 the first service model with every field it exercises) against a running uvicorn instance — every other test encodes and decodes the Bedrock event stream
@@ -79,12 +79,12 @@ The Agent SDK relay has its own modules (`test_agent_sdk.py`, `test_sdk_*.py`), 
 puppetllm/
 ├── puppetllm/              # package itself
 │   ├── fake_server.py      # canonical core + Anthropic /v1/messages + /_control/* + count_tokens / models
-│   ├── harness.py          # scenario rules, unmatched policy, latency, rate limit, fake clock
+│   ├── harness.py          # scenario rules, request text regions, unmatched policy, latency, rate limit, fake clock
 │   ├── control_models.py   # typed /_control/* request bodies (published in /openapi.json)
 │   ├── catalog.py          # the /v1/models catalogue
 │   ├── capabilities.py     # compatibility matrix (/_control/capabilities) + the catch-all for unimplemented paths
 │   ├── __main__.py         # the `puppetllm serve|relay|wait` command line
-│   ├── testing.py          # test-side client (Puppet, serve())
+│   ├── testing.py          # test-side client (Puppet, serve(), assertions)
 │   ├── pytest_plugin.py    # the `puppet` pytest fixture
 │   ├── observability.py    # JSON log events + Prometheus metrics (/_control/metrics)
 │   ├── _responses.py       # the JSON response class every route uses (surrogate-safe)
@@ -98,8 +98,8 @@ puppetllm/
 │   ├── providers/          # Bedrock (invoke / converse / batch) + OpenAI adapters, S3, AWS event stream
 │   │                       #   bedrock.py, converse.py, bedrock_batch.py, s3.py, openai.py, eventstream.py
 │   └── tests/              # unit tests
-├── docs/                   # the guides (docs/ja/ in Japanese): quickstart, testing, control API, bedrock, batches, relay, agent-sdk, design
-├── examples/               # tool_loop.py (a scripted tool loop), test_retry.py (the pytest fixture)
+├── docs/                   # the guides (docs/ja/ in Japanese): quickstart, testing, security, control API, bedrock, batches, relay, agent-sdk, design
+├── examples/               # tool_loop.py (a scripted tool loop), test_retry.py (the pytest fixture), test_security.py (security tests of an agent)
 ├── responder/              # instruction docs for the responder (the agent that "plays the LLM")
 │   ├── CLAUDE.md           #   for Claude Code
 │   └── AGENTS.md           #   for Codex CLI and other agents following the AGENTS.md convention

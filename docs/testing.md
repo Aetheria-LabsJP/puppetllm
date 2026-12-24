@@ -31,10 +31,13 @@ curl -s localhost:8765/_control/rules | jq '.all_consumed, .unconsumed'
 Match keys (all optional, all must hold): `provider` (`anthropic` / `bedrock` / `openai`),
 `model` (glob), `tools` (every listed tool name must be offered), `has_tool_result` (the
 last user turn carries `tool_result` blocks), `last_user_text` (regex over the last user
-turn's text, `tool_result` text included), `turn`, `stream`. Rules are tried in order;
-the first live match wins. `GET /_control/rules` reports per-rule `matched` /
-`remaining` counters, `unconsumed` (rules that still hold steps nobody asked for) and
-`all_consumed` — a test's "every scripted call happened" assertion. `POST` appends,
+turn's text, `tool_result` text included), `tool_result_text` (regex over the last user
+turn's tool results only), `system_text` (regex over the system prompt), `any_text`
+(regex over the system prompt and the whole conversation), `turn`, `stream`. The last
+user turn is the last user message and the non-assistant messages directly before it.
+Rules are tried in order; the first live match wins. `GET /_control/rules` reports per-rule
+`matched` / `remaining` counters, `unconsumed` (rules that still hold steps nobody asked
+for) and `all_consumed` — a test's "every scripted call happened" assertion. `POST` appends,
 `PUT` replaces the list, `PUT /_control/rules/{id}` replaces one rule in place,
 `DELETE /_control/rules[/{id}]` removes. History entries answered by the harness carry
 `harness: {"source": "rule", "rule_id": ...}` (`default` / `unmatched` / `rate_limit` /
@@ -114,6 +117,11 @@ with serve() as puppet:                       # or Puppet("http://127.0.0.1:8765
     puppet.assert_sent(model="claude-*", contains="Tokyo", tool="get_weather")
     puppet.assert_no_pending()
 ```
+
+`assert_sent` / `assert_not_sent` take `contains=` and `regex=`, and `where=` limits the
+search to regions of the request (`system`, `user`, `assistant`, `tool_use`,
+`tool_result`, `tool_def`); `canary()` and `assert_budget()` are described in
+[Security testing](security.md).
 
 `Puppet` also exposes the interactive surface (`wait_pending`, `respond`, `error`,
 `pending` (`summary=` / `fields=`), `history` (filters, `history_page` for the cursor

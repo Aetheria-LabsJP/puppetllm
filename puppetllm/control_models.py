@@ -143,6 +143,11 @@ class RuleMatch(BaseModel):
     tools: list[str] | None = Field(default=None, description="every listed tool must be offered")
     has_tool_result: bool | None = None
     last_user_text: str | None = Field(default=None, description="regex over the last user turn")
+    tool_result_text: str | None = Field(
+        default=None, description="regex over the tool results in the last user turn")
+    system_text: str | None = Field(default=None, description="regex over the system prompt")
+    any_text: str | None = Field(
+        default=None, description="regex over the system prompt and the whole conversation")
     turn: int | None = Field(default=None, ge=1)
     stream: bool | None = None
 
